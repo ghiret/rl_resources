@@ -1,0 +1,721 @@
+\documentclass{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{amstext} % for text inside math
+\usepackage{graphicx}
+\usepackage{hyperref} % For links in resources
+\usepackage{listings} % For code snippets
+\usepackage{booktabs} % For better tables
+\usepackage{array} % For column types in table
+
+% Beamer theme settings
+\usetheme{Boadilla} % Or choose another theme
+\usecolortheme{dolphin} % Or choose another color theme
+% The font warning 'T1/cmss/m/sc' is caused by the next line if the font isn't available.
+% You can comment this line out if you prefer to avoid the warning and use a default sans serif font.
+\usefonttheme{structuresmallcapsserif}
+
+% Beamer Notes Options (Uncomment ONE to control output)
+%\setbeameroption{hide notes} % Only slides (often default behavior)
+%\setbeameroption{show only notes} % Only speaker notes
+\setbeameroption{show notes on second screen=right} % Requires specific viewer/setup
+
+% Custom commands or settings
+\graphicspath{{figures/}} % Directory for figures if any
+
+% Listing style for code - Removed problematic literate entries
+\lstset{
+  basicstyle=\scriptsize\ttfamily,
+  breaklines=true,
+  captionpos=b,
+  tabsize=2,
+  frame=single,
+  numbers=left,
+  numberstyle=\tiny,
+  showstringspaces=false,
+  keywordstyle=\color{blue},
+  identifierstyle=\color{black},
+  commentstyle=\color{gray},
+  stringstyle=\color{red},
+  literate={á}{{\'a}}1 {é}{{\'e'}}1 {í}{{\'i'}}1 {ó}{{\'o'}}1 {ú}{{\'u'}}1
+           {Á}{{\'A}}1 {É}{{\'E'}}1 {Í}{{\'I'}}1 {Ó}{{\'O'}}1 {Ú}{{\'U'}}1
+           {à}{{\`a}}1 {è}{{\`e'}}1 {ì}{{\`i'}}1 {ò}{{\`o'}}1 {ù}{{\`u'}}1
+           {À}{{\`A}}1 {È}{{\`E'}}1 {Ì}{{\`I'}}1 {Ò}{{\`O'}}1 {Ù}{{\`U'}}1
+           {ä}{{\"a}}1 {ë}{{\"e'}}1 {ö}{{\"o'}}1 {ü}{{\"u'}}1 {Ä}{{\"A}}1 {Ë}{{\"E}}1 {Ö}{{\"O}}1 {Ü}{{\"U}}1
+           {â}{{\^a}}1 {ê}{{\^e'}}1 {î}{{\^i'}}1 {ô}{{\^o'}}1 {û}{{\^u'}}1
+           {Â}{{\^A}}1 {Ê}{{\^E'}}1 {Î}{{\^I'}}1 {Ô}{{\^O'}}1 {Û}{{\^U'}}1
+           {ss}{{\ss}}1 {ß}{{\ss}}1
+           % Removed problematic literate entries that injected math mode ($) like subscripts, argmax, and times
+           {phi}{\(\phi\)}1 {theta}{\(\theta\)}1 {gamma}{\(\gamma\)}1 {alpha}{\(\alpha\)}1 {epsilon}{\(\epsilon\)}1 % Keep simple math symbol replacements
+           {leftarrow}{{\leftarrow}}1 % Keep simple arrow replacement
+           {<=}{{${\le}$}}1 {>=}{{${\ge}$}}1 {!=}{{${\ne}$}}1 {==}{{$=$}}1
+}
+
+% Title page information
+\title{Accelerating Reinforcement Learning with Madrona:\\A GPU-Native Simulation Engine}
+\author{Paco (using ChatGPT and Gemini)} % Replace with actual speaker name/institution
+\date{\today} % Optional: date
+
+\begin{document}
+
+% Slide 1: Title Slide
+\begin{frame}
+  \titlepage
+  \note{
+    Welcome. This presentation explores the challenges of data generation in Reinforcement Learning (RL)
+    and introduces the Madrona Engine, a novel solution designed to significantly accelerate RL training
+    by leveraging GPU parallelism for environment simulation. We will begin with a brief recap of
+    fundamental RL concepts, motivate the need for high-throughput simulation, discuss the limitations
+    of traditional approaches, and then delve into Madrona's architecture and its impact, using the
+    Cartpole environment as a case study.
+  }
+\end{frame}
+
+% Slide 2: Reinforcement Learning Fundamentals Recap
+\begin{frame}
+\frametitle{RL Recap: Learning from Interaction}
+\begin{itemize}
+    \item \textbf{Goal}: An agent learns to make decisions by interacting with an environment to
+    maximize a cumulative reward signal.
+    \item \textbf{Key Components}:
+    \begin{itemize}
+        \item \textbf{State ($s \in S$)}: A representation of the environment's current situation.
+        \item \textbf{Action ($a \in A(s)$)}: A choice the agent can make in a given state.
+        \item \textbf{Policy ($\pi(a \mid s)$)}: The agent's strategy; a mapping from states to probabilities of selecting each action. $\pi(a \mid s) = P(A_t = a \mid S_t = s)$.
+        \item \textbf{Reward ($R_t$)}: A scalar feedback signal received after taking an action.
+        \item \textbf{Return ($G_t$)}: The cumulative (often discounted) future reward: $G_t = \sum_{k=0}^{\infty} \gamma^k R_{t+k+1}$, where $\gamma \in [0, 1)$ is the discount factor.
+    \end{itemize}
+
+
+\end{itemize}
+\note{
+  This slide serves as a quick refresher on the core mathematical framework of Reinforcement Learning,
+  specifically within the context of Markov Decision Processes (MDPs). The agent interacts with the environment
+  over discrete time steps. The goal is not just immediate reward, but maximizing the long-term cumulative
+  return $G_t$.
+}
+\end{frame}
+
+\begin{frame}
+    \frametitle{RL Recap: Value Functions}
+    \begin{itemize}
+        \item \textbf{Value Functions}: Quantify the "goodness" of states or state-action pairs under a policy $\pi$.
+    \begin{itemize}
+        \item \textbf{State-Value Function ($V_\pi(s)$)}: Expected return starting from state $s$ and following policy $\pi$.
+        $$V_\pi(s) = E_\pi[G_t \mid S_t = s].$$
+        \item \textbf{Action-Value Function ($Q_\pi(s,a)$)}: Expected return starting from state $s$, taking action $a$, and then following policy $\pi$.
+        $$Q_\pi(s,a) = E_\pi[G_t \mid S_t = s, A_t = a].$$
+    \end{itemize}
+    \end{itemize}
+    \note{
+        Value functions, $V_\pi(s)$ and $Q_\pi(s,a)$, are central to RL as they estimate this long-term
+        return, guiding the agent towards better decisions.
+    }
+\end{frame}
+
+\begin{frame}
+    \frametitle{RL Recap: Bellman Equations}
+
+    \begin{itemize}
+        \item \textbf{Bellman Equations}: Express the recursive relationship between the value of a state (or state-action pair) and its successors. These form the basis for many RL algorithms.
+
+      \begin{itemize}
+        \item For $V_\pi(s)$:
+        $$V_\pi(s) = \sum_a \pi(a|s) \sum_{s',r} p(s',r|s,a)[r + \gamma V_\pi(s')].$$
+        \item For $Q_\pi(s,a)$:
+        $$Q_\pi(s,a) = \sum_{s',r} p(s',r|s,a)[r + \gamma \sum_{a'} \pi(a'|s') Q_\pi(s',a')].$$
+      \end{itemize}
+    \end{itemize}
+
+\note{
+  The Bellman equations provide a fundamental recursive
+  property of these value functions, stating that the value of the current state/action depends on the expected
+  value of the next state(s) plus the immediate reward. This recursive structure is key to how RL algorithms learn.
+}
+\end{frame}
+
+% Slide 3: The Need for Simulation Data in RL
+\begin{frame}
+\frametitle{Why RL Needs So Much Data: Learning Value Functions}
+ \textbf{Learning from Experience}: RL agents learn policies and value functions by sampling interactions
+ (trajectories) from the environment:
+ $$(s_t, a_t, r_{t+1}, s_{t+1}), (s_{t+1}, a_{t+1}, r_{t+2}, s_{t+2}), \dots$$
+
+\note{
+  How do agents actually learn these value functions? They learn from experience,
+  by trying actions and observing the outcomes (rewards and next states).
+
+}
+\end{frame}
+
+\begin{frame}
+    \frametitle{Why RL Needs So Much Data: Learning Value Functions}
+     \textbf{Bellman Recursion \& Learning}: Algorithms leverage the Bellman equation's recursive nature.
+     We update our estimate of $V(s)$ or $Q(s,a)$ based on the observed reward $r$ and the estimated
+     value of the next state $s'$ (bootstrapping).
+        \begin{itemize}
+            \item Example (Q-Learning Update):
+            $$Q(s,a) \leftarrow Q(s,a) + \alpha[r + \gamma \max_{a'} Q(s',a') - Q(s,a)].$$
+
+        \end{itemize}
+
+    \note{
+        RL algorithms iteratively refine the value function estimates using the
+        recursive structure defined by the Bellman equations.
+        For example, in Q-learning, the update rule uses the observed reward 'r'
+        and the estimated maximum Q-value in the next state 's'' to improve the estimate for Q(s,a).
+        This process is called bootstrapping.
+    }
+
+\end{frame}
+
+
+\begin{frame}
+    \frametitle{Why RL Needs So Much Data: Learning Value Functions}
+   \textbf{Function Approximation}: For large or continuous state spaces, representing $V(s)$ or $Q(s,a)$ explicitly (e.g., in a table) is infeasible. We use function approximators, like deep neural networks (DNNs), parameterized by weights $\theta$:
+        \begin{itemize}
+            \item $V_\theta(s) \approx V_\pi(s)$
+            \item $Q_\theta(s,a) \approx Q_\pi(s,a)$.
+        \end{itemize}
+
+    \note{
+        In most interesting problems, the number of states is far too large to store V or Q values in a table.
+        Think about a robot seeing the world through a camera – the state space is enormous.
+        Here, we use function approximators, most commonly deep neural networks,
+        to estimate these value functions.
+        Training these networks is a supervised learning problem within the RL loop:
+        we use the simulation data to generate targets (like $r+\gamma\max_{a'} Q(s',a')$)
+        and train the network to predict these targets.
+
+        }
+\end{frame}
+
+\begin{frame}
+    \frametitle{Why RL Needs So Much Data: Learning Value Functions}
+   \textbf{Data Requirement}: Training these function approximators (e.g., DNNs) requires vast amounts of diverse experience data (state transitions, rewards) generated through simulation.
+        \begin{itemize}
+            \item The agent needs to explore the environment extensively to gather data that covers the state-action space adequately to learn accurate value estimates and optimal policies.
+            \item Billions of simulation steps are often required for complex tasks.
+        \end{itemize}
+
+    \note{
+        This reliance on function approximation, combined with the need for exploration to discover good policies,
+        means that modern RL often requires generating massive amounts of simulation data –
+        often billions or even trillions of environment steps – to train effective agents,
+        especially for complex tasks. This data generation step is frequently the bottleneck.}
+\end{frame}
+
+% Slide 4: The Traditional RL Simulation Bottleneck
+\begin{frame}
+\frametitle{RL Training}
+ \textbf{Typical RL Training Loop} (e.g., Deep Q-Learning - DQN):
+    \begin{itemize}
+        \item \textbf{Agent (GPU)}: Select action $a_t$ based on current state $s_t$ using policy network $\pi_\theta$ (e.g., $\epsilon$-greedy on $Q_\theta(s_t,a)$).
+        \item \textbf{Environment (CPU)}: Execute action $a_t$ in the simulator. Calculate next state $s_{t+1}$ and reward $r_{t+1}$.
+        \item \textbf{Data Transfer (CPU -> GPU)}: Send experience tuple $(s_t, a_t, r_{t+1}, s_{t+1})$ to GPU memory (e.g., Replay Buffer).
+        \item \textbf{Training (GPU)}: Sample a batch of experiences from Replay Buffer. Compute loss (e.g., TD error) and update policy/value network weights $\theta$ using gradient descent.
+    \end{itemize}
+\note{
+    Let's visualize a typical deep RL training loop, using Deep Q-Learning (DQN) as an example.
+    The agent, running on the GPU, uses its neural network to decide on an action based on the current state.
+    This action is sent to the environment simulator, which usually runs on the CPU.
+    The simulator executes the action, computes the physics, determines the reward, and finds the next state.
+    This resulting experience tuple (state, action, reward, next state) is then typically stored in a
+     Replay Buffer, often residing in GPU memory for efficient training access.
+     Finally, the GPU samples batches from this buffer to calculate the loss (based on the Bellman error)
+     and update the network weights via gradient descent.
+
+}
+\end{frame}
+
+\begin{frame}
+    \frametitle{The Bottleneck: CPU Sim \& GPU Policy}
+
+    \begin{itemize}
+        \item \textbf{Simulation on CPU}: Traditional simulators (e.g., Gym environments, game engines like Unity/Unreal) run primarily on the CPU. While multiple instances can be run using multiprocessing, CPU core count limits parallelism.
+        \item \textbf{Policy/Training on GPU}: Neural network inference (policy evaluation) and training are highly parallel and performed efficiently on the GPU.
+        \item \textbf{Data Transfer Overhead}: Constantly moving experience data $(s,a,r,s')$ from CPU (where it's generated) to GPU (where it's used for training) creates significant communication overhead and latency.
+        \item \textbf{Synchronization}: The GPU often waits for the CPU to generate the next batch of simulation data.
+    \end{itemize}
+
+\note{\tiny
+
+  The fundamental problem here is the split execution: simulation on the CPU,
+  policy evaluation and training on the GPU. While techniques like multiprocessing allow running multiple
+  CPU simulators in parallel, the number is limited by CPU cores, and more importantly,
+  there's a constant, costly back-and-forth.
+  Data generated on the CPU needs to be transferred to the GPU for storage and training.
+  This data transfer introduces latency, and the highly parallel GPU often ends up
+  waiting for the relatively slower, sequential (or less parallel) CPU simulation step to complete.
+  This CPU-GPU communication and synchronization forms a major bottleneck,
+  limiting the overall throughput of experience generation and thus slowing down RL training significantly.
+}
+\end{frame}
+
+% Slide 5: DQN Training Loop Pseudocode
+\begin{frame}[fragile]
+\frametitle{Deep Q-Learning (DQN) Training Loop}
+\begin{lstlisting}[language=Python, caption={Adapted from Mnih et al., 2015},basicstyle=\tiny]
+Initialize replay memory D to capacity N
+Initialize action-value function Q with random weights theta
+Initialize target action-value function Q_hat with weights theta_minus = theta # Using plain text names
+
+for episode = 1 to M do
+    Initialize sequence s_1 and preprocessed phi_1 = phi(s_1) # Using plain text names
+    for t = 1 to T do
+        # --- Interaction Phase ---
+        # Epsilon-greedy action selection (Policy Evaluation on GPU)
+        if random() < epsilon then
+            a_t = random_action() // Explore # Using plain text names
+        else
+            a_t = argmax Q(phi(s_t), a; theta) // Exploit (GPU) # Using plain text names
+
+        # Execute action in simulator (Simulation on CPU)
+        Execute action a_t in emulator # Using plain text names
+        Observe reward r_t and next image x_t_plus_1 # Using plain text names
+
+        # Preprocess and store transition in D (Data Transfer CPU -> GPU)
+        s_t_plus_1 = s_t, a_t, x_t_plus_1 # Using plain text names
+        phi_t_plus_1 = phi(s_t_plus_1) # Using plain text names
+        Store transition (phi_t, a_t, r_t, phi_t_plus_1) in D // To GPU memory # Using plain text names
+
+        # --- Training Phase (on GPU) ---
+        # Sample random minibatch of transitions (phi_j, a_j, r_j, phi_j_plus_1) from D
+        Sample minibatch (phi_j, a_j, r_j, phi_j_plus_1) from D # Using plain text names
+
+        # Set target y_j
+        if episode terminates at step j_plus_1 then # Using plain text names
+            y_j = r_j # Using plain text names
+        else
+            # Use target network Q_hat for stability
+            y_j = r_j + gamma * max Q_hat(phi_j_plus_1, a'; theta_minus) # Replaced 'times' with '*'
+
+        # Perform gradient descent step on (y_j - Q(phi_j, a_j; theta))^2 w.r.t. theta # Using plain text names and ^2 for power
+        Perform gradient descent step on loss L(theta)
+
+        # Update target network weights periodically
+        Every C steps reset Q_hat = Q (i.e., theta_minus = theta) # Using plain text names
+
+    end for
+end for
+\end{lstlisting}
+\note{\tiny
+  This pseudocode illustrates the DQN algorithm, highlighting the key steps and where they typically execute.
+
+  Initialization: We start with a replay memory D, a Q-network Q with weights $\theta$, and a separate target network $\hat{Q}$ with weights $\theta^-$ initially copied from $\theta$. The target network provides stable targets during training.
+
+  Interaction Loop (per step):
+  The agent selects an action $a_t$ using an $\epsilon$-greedy strategy based on the current Q-network Q (GPU operation). This balances exploring new actions and exploiting known good ones.
+  The action is executed in the environment simulator (CPU operation).
+  The resulting reward $r_t$ and next state $s_{t+1}$ are observed.
+  The transition tuple is stored in the replay memory D (Data transfer to GPU memory).
+
+  Training Loop (on GPU):
+  A minibatch of transitions is randomly sampled from D. Sampling from replay memory breaks correlations and improves data efficiency.
+  For each transition in the batch, a target value $y_j$ is calculated using the reward and the target network $\hat{Q}$ to estimate the value of the next state. Using the separate target network prevents the instability of chasing a moving target.
+  A gradient descent step is performed to minimize the loss (e.g., Mean Squared Error or Huber Loss) between the target $y_j$ and the Q-network's prediction $Q(\phi_j, a_j; \theta)$. This updates the weights $\theta$ of the main Q-network.
+  Periodically (every C steps), the weights of the target network $\theta^-$ are updated with the current weights $\theta$ of the main network.
+
+  The critical bottleneck is the interplay between CPU-based simulation/execution and GPU-based policy evaluation/training, involving data transfer and potential synchronization waits.
+}
+\end{frame}
+
+% Slide 6: Madrona Engine: Simulation on the GPU
+\begin{frame}
+\frametitle{The Madrona Engine}
+\begin{itemize}
+    \item \textbf{What is Madrona?} A research game engine specifically designed for creating learning environments that execute with extremely high throughput entirely on a single GPU.
+    \item \textbf{Core Idea}: Move the entire simulation loop (environment stepping, state updates, observation/reward calculation) onto the GPU, alongside policy evaluation and training.
+    \item \textbf{Architecture}: Based on the Entity Component System (ECS) design pattern, adapted for massive parallelism on the GPU. Madrona provides the first fully GPU-accelerated ECS implementation natively supporting batch environment simulation.
+    \item \textbf{Goal}: Enable orders-of-magnitude speedups in simulation throughput (millions of aggregate steps per second) by running thousands of independent environment instances concurrently on the GPU.
+    \item \textbf{How it Helps RL}:
+    \begin{itemize}
+        \item Eliminates the CPU-GPU communication bottleneck for simulation data.
+        \item Leverages massive GPU parallelism for simulation steps across many environments.
+        \item Allows tight integration with GPU-based learning frameworks (e.g., PyTorch) via direct GPU tensor exports.
+    \end{itemize}
+\end{itemize}
+\note{\tiny
+  To overcome the traditional bottleneck, we need a different approach to simulation.
+  This is where the Madrona Engine comes in. Madrona is not an RL algorithm itself,
+  nor is it a pre-built simulator like MuJoCo or Isaac Gym in the traditional sense.
+  Instead, it's a framework or game engine designed specifically for building new high-performance
+  learning environments that run entirely on the GPU.
+
+  The core idea is simple but powerful: instead of simulating on the CPU and training on the GPU,
+  Madrona puts the simulation logic itself onto the GPU. It achieves this using an architecture
+  based on the Entity Component System (ECS) pattern, which is popular in modern game development
+  but adapted by Madrona for the massively parallel nature of GPUs. Madrona is engineered to run
+  thousands of independent simulation instances (think of parallel RL episodes or worlds)
+  concurrently within a single engine instance on one GPU.
+
+  By keeping everything on the GPU – simulation, policy evaluation, and potentially training updates – Madrona
+  eliminates the costly data transfer bottleneck. It leverages the GPU's parallel processing power not
+  just for neural networks, but for the environment dynamics themselves.
+  Furthermore, it's designed to efficiently pass data (like observations, rewards, and done flags)
+  directly to learning frameworks like PyTorch as GPU tensors, minimizing overhead.
+  The goal is to achieve simulation throughputs orders of magnitude higher than CPU-based approaches,
+   measured in millions of aggregate environment steps per second on a single GPU.
+}
+\end{frame}
+
+% Slide 7: Understanding Entity Component System (ECS)
+\begin{frame}
+\frametitle{ECS: Organizing Simulation for Parallelism}
+\begin{itemize}
+    \item \textbf{Paradigm Shift}: From Object-Oriented (Data + Logic in Objects) to Data-Oriented (Separate Data and Logic).
+    \item \textbf{"Spreadsheet-Oriented Programming" Analogy}:
+
+    \begin{itemize}
+        \item \textbf{Entities}: Like Rows. Unique IDs representing objects (e.g., cart, pole, agent, obstacle). Contain no data or logic themselves.
+        \item \textbf{Components}: Like Columns. Simple data structures holding specific attributes (e.g., Position, Velocity, Angle, Action, Reward). Pure data, no logic. An entity "has" components.
+        \item \textbf{Systems}: Like Formulas/Scripts. Contain the logic. Operate on entities possessing specific sets of components (defined by a query). Example: PhysicsSystem operates on entities with Position and Velocity.
+    \end{itemize}
+\end{itemize}
+\note{\tiny
+  How does Madrona organize simulation logic to run efficiently on a GPU?
+  It uses the Entity Component System (ECS) architecture.
+  This is a shift away from traditional object-oriented programming where data
+  and the methods that operate on it are bundled together in objects.
+
+  A helpful analogy is to think of ECS as "spreadsheet-oriented programming".
+  Entities are like row IDs – they just identify something exists.
+  Components are like columns – they hold the actual data (Position, Health, Velocity, etc.).
+  A single entity (row) can have data in multiple columns (components).
+  Systems are like the formulas or scripts that operate on the spreadsheet data.
+  A 'MovementSystem' would look for rows (entities) that have both 'Position' and 'Velocity' columns (components)
+  and update the 'Position' based on the 'Velocity'.
+}
+\end{frame}
+
+\begin{frame}
+\frametitle{ECS: Organizing Simulation for Parallelism}
+\begin{itemize}
+    \item \textbf{Madrona's ECS Implementation}:
+    \begin{itemize}
+        \item \textbf{Components}: Plain-Old-Data (POD) structs (e.g., \texttt{struct Position \{ float x, y, z; \}}).
+        \item \textbf{Archetypes}: A unique combination of component types defines an archetype. Entities with the exact same components belong to the same archetype. Crucial for efficient memory layout.
+        \item \textbf{Systems}: Logic units (e.g., C++ structs/classes with a \texttt{run} method) that query for entities based on their components/archetypes and execute logic on them. Madrona parallelizes system execution across matching entities on the GPU.
+    \end{itemize}
+    \item \textbf{Benefits for Parallel Simulation}:
+    \begin{itemize}
+        \item \textbf{Data Locality}: Components of the same type are stored contiguously in memory (often per archetype), enabling efficient, cache-friendly access by parallel GPU threads.
+        \item \textbf{Clear Separation}: Decouples data (state) from logic (behavior), making code modular and easier to parallelize.
+        \item \textbf{Implicit Parallelism}: Systems naturally express data-parallel operations ("apply this logic to all entities with these components").
+    \end{itemize}
+\end{itemize}
+\note{\tiny
+
+  Madrona implements this specifically for the GPU.
+  Components are simple data structures (structs in C++).
+  Entities possessing the exact same set of components are grouped into Archetypes,
+  which helps Madrona organize memory efficiently.
+  Systems contain the simulation logic (like physics updates, collision checks, or reward calculations).
+  A system defines a query for entities based on the components they have,
+  and Madrona executes the system's logic in parallel across all the relevant entities on the GPU.
+
+  This ECS structure is highly beneficial for GPU parallelism.
+  Storing components of the same type together (often grouped by archetype) leads to excellent data locality.
+  When GPU threads process entities, they access data that's close together in memory, which is much faster.
+  The clear separation of data and logic makes it easier to identify and execute parallel computations.
+  Systems inherently define data-parallel tasks:
+  "do this calculation for all entities that have components X and Y".
+  Madrona handles mapping these system executions efficiently onto the GPU's parallel cores.
+}
+\end{frame}
+
+
+% Slide 8 is split into 3 frames (2 content + 1 table)
+\begin{frame}[fragile]
+\frametitle{Case Study: Cartpole}
+\begin{itemize}
+    \item \textbf{Goal}: Illustrate the structural difference between a standard implementation and an ECS approach for the same task.
+    \item \textbf{Environment: CartPole}: Balance a pole on a cart by applying left/right forces.
+    \begin{itemize}
+        \item \textbf{State}: Cart Position, Cart Velocity, Pole Angle, Pole Angular Velocity.
+        \item \textbf{Actions}: Push Left (0), Push Right (1).
+        \item \textbf{Reward}: +1 per step while balanced.
+        \item \textbf{Termination}: Pole angle $> \pm12^\circ$, Cart position $> \pm2.4$, or time limit.
+    \end{itemize}
+
+
+    \item \textbf{Standard Gym Implementation (Conceptual Python)}:
+\begin{lstlisting}[language=Python]
+# Within CartPoleEnv class (Simplified)
+class CartPoleEnv:
+    def __init__(self):
+        self.state = # [pos, vel, ang, ang_vel]
+        #... physics constants...
+
+    def step(self, action):
+        # 1. Get current state (pos, vel, ang, ang_vel)
+        x, x_dot, theta, theta_dot = self.state
+
+        # 2. Apply action force
+        force = self.force_mag if action == 1 else -self.force_mag
+
+        # 3. Calculate accelerations (complex physics equations)
+        costheta = math.cos(theta)
+        sintheta = math.sin(theta)
+        temp = (force + self.polemass_length * theta_dot**2 * sintheta) / self.total_mass
+        thetaacc = (self.gravity * sintheta - costheta * temp) / (self.length * (4.0/3.0 - self.masspole * costheta**2 / self.total_mass))
+        xacc = temp - self.polemass_length * thetaacc * costheta / self.total_mass
+
+        # 4. Integrate physics (Euler step)
+        x = x + self.tau * x_dot
+        x_dot = x_dot + self.tau * xacc
+        theta = theta + self.tau * theta_dot
+        theta_dot = theta_dot + self.tau * thetaacc
+        self.state = (x, x_dot, theta, theta_dot)
+
+        # 5. Check termination
+        terminated = bool(
+            x < -self.x_threshold
+            or x > self.x_threshold
+            or theta < -self.theta_threshold_radians
+            or theta > self.theta_threshold_radians
+        )
+
+        # 6. Calculate reward
+        reward = 1.0
+
+        # 7. Return new state, reward, terminated flag
+        return np.array(self.state), reward, terminated, False, {}
+\end{lstlisting}
+  \end{itemize}
+\note{
+  Let's make the ECS concept more concrete by comparing how the simple Cartpole environment might be structured in a standard framework like Gymnasium versus Madrona's ECS approach.
+
+  In the standard Gymnasium implementation, the environment state (cart position/velocity, pole angle/velocity) is typically stored as a NumPy array within the environment class instance. All the logic – applying the action force, calculating the physics update using differential equations, integrating the state, checking for termination conditions (pole angle, cart position), and calculating the reward – happens sequentially within a single step method. If you want to run multiple environments, you typically use Python's multiprocessing to run multiple step calls in parallel on different CPU cores.
+}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Case Study: Cartpole (Cont.)}
+\begin{itemize}
+    \item \textbf{Conceptual Madrona ECS Implementation (C++)}:
+    (Disclaimer: Based on ECS principles and Madrona docs; see Madrona RL Envs repo for actual implementation).
+    \item \textbf{Components}: Position, Velocity, Angle, AngularVelocity, Action, Reward, Done, WorldID (implicit). Maybe bundled: PhysicsState \{ pos, vel, angle, ang\_vel \}.
+    \item \textbf{Systems}:
+    \begin{itemize}
+        \item ActionSystem: Reads Action input, potentially sets an internal Force component.
+        \item PhysicsSystem: Reads PhysicsState (or individual components), Force (or Action), updates PhysicsState using physics equations.
+        \item TerminationSystem: Reads Position, Angle, updates Done component.
+        \item RewardSystem: Reads Done, updates Reward component.
+    \end{itemize}
+
+\begin{lstlisting}[language=C++]
+// Conceptual Madrona System (Illustrative)
+struct PhysicsSystem : madrona::ecs::System {
+    inline void run(madrona::ecs::Context ctx, // ECS context
+                   PhysicsState &state, // Read & Write Component
+                   const Action &action   // Read Only Component
+                  ) {
+        // 1. Calculate force from action.force_idx
+        float force = (action.force_idx == 1)? FORCE_MAG : -FORCE_MAG;
+
+        // 2. Get current state values from 'state' component
+        float x = state.pos; float x_dot = state.vel;
+        float theta = state.angle; float theta_dot = state.ang_vel;
+
+        // 3. Calculate accelerations (using same physics as Python)
+        float costheta = cosf(theta); float sintheta = sinf(theta);
+        //... (physics equations similar to Python version)...
+        float thetaacc =... ;
+        float xacc =... ;
+
+        // 4. Integrate physics (update state component directly)
+        state.pos     = x + TAU * x_dot;
+        state.vel     = x_dot + TAU * xacc;
+        state.angle   = theta + TAU * theta_dot;
+        state.ang_vel = theta_dot + TAU * thetaacc;
+    }
+};
+// Other systems: TerminationSystem, RewardSystem...
+
+// Task Graph: Defines execution order & dependencies
+// builder.addToGraph({ActionSystem::registerEntry},...);
+// builder.addToGraph({PhysicsSystem::registerEntry}, {ActionSystem}); // Depends on Action
+// builder.addToGraph({TerminationSystem::registerEntry}, {PhysicsSystem}); // Depends on Physics
+// builder.addToGraph({RewardSystem::registerEntry}, {TerminationSystem}); // Depends on Termination
+\end{lstlisting}
+\end{itemize}
+\note{
+  Now, consider how this might look in Madrona's ECS framework. Disclaimer: The specific Madrona Cartpole implementation details weren't fully accessible from the provided links, so this is a conceptual illustration based on ECS principles and Madrona's documentation. The actual code can be found in the Madrona RL Environments repository.
+
+  Instead of a single state array, we'd define distinct Components for each piece of data: Position, Velocity, Angle, AngularVelocity, Action, Reward, Done. These might be bundled into a PhysicsState component for convenience if they are often accessed together. The logic from the step function is broken down into multiple Systems. A PhysicsSystem would read the current state components and the input Action (or an intermediate Force component), perform the physics calculations (similar equations as before), and update the state components. A separate TerminationSystem would read the updated Position and Angle to set the Done component. A RewardSystem calculates the reward based on the Done state.
+
+  Madrona defines a task graph specifying the order and dependencies for these systems. For instance, PhysicsSystem runs after actions are processed, and TerminationSystem runs after PhysicsSystem.
+}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Case Study: Structural Comparison}
+\small % Reduce font size for the table
+\begin{tabular}{p{3cm} p{4cm} p{4cm}}
+    \toprule
+    \textbf{Feature} & \textbf{Standard Gym (Python / CPU)} & \textbf{Madrona ECS (Conceptual C++ / GPU)} \\
+    \midrule
+    State Rep. & NumPy array within monolithic Env object & Separate Component data structs (e.g., PhysicsState) \\
+    Logic Execution & Single, sequential \texttt{step()} method per env & Multiple System functions, each processing one aspect \\
+    Data \& Logic & Tightly coupled within the Env class & Strictly separated: Components (data), Systems (logic) \\
+    Parallelism Unit & Entire \texttt{step()} function (via multiprocessing) & Individual System execution across all entities/worlds \\
+    Extensibility & Modify \texttt{step()} func; Inheritance & Add/modify Components \& Systems; Composition \\
+    \bottomrule
+\end{tabular}
+\vspace{0.5em}
+\raggedright \tiny *(Disclaimer: Based on ECS principles and Madrona docs; see Madrona RL Envs repo for actual implementation.)* % Added disclaimer here to clarify it's conceptual
+\note{
+  The table highlights the key structural differences. Standard Gym uses a monolithic object and step function. Madrona decomposes this into fine-grained data Components and logic Systems. This decomposition is crucial. While the systems still have dependencies, each system can be executed as a parallel kernel across all simulation instances (worlds) that require that specific logic update. This transforms the problem from running N complex step functions into running several simpler, highly parallel system kernels, which is much better suited for the GPU architecture.
+}
+\end{frame}
+
+% Slide 9: How Madrona Achieves Scale on the GPU
+\begin{frame}
+\frametitle{Mechanisms for GPU Acceleration}
+\begin{itemize}
+    \item \textbf{1. Massive Batching}:
+    \begin{itemize}
+        \item Core design principle: Simulate thousands of independent environments concurrently within a single engine instance.
+        \item Amortizes kernel launch overheads and GPU management costs across many parallel steps.
+    \end{itemize}
+    \item \textbf{2. GPU-Native ECS Implementation}:
+    \begin{itemize}
+        \item The entire ECS framework (entity management, component storage, system execution) runs directly on the GPU.
+        \item \textbf{Optimized Data Layout}: Component data is stored centrally in GPU memory, typically using a "single-table-per-archetype" column-store approach. This ensures data locality: GPU threads processing different entities (even across worlds) access contiguous memory blocks, maximizing cache efficiency and memory bandwidth utilization.
+        \item \textbf{Systems as Parallel Kernels}: User-defined systems (C++ logic) are compiled into efficient GPU kernels. Madrona automatically manages launching these kernels to operate in parallel across all relevant entities/worlds.
+    \end{itemize}
+    \item \textbf{3. Task Graph \& Megakernel Execution}:
+    \begin{itemize}
+        \item Madrona builds a task graph representing the dependencies between all systems and engine operations required for one simulation step.
+        \item It compiles multiple (potentially all) system kernels from the task graph into a single, large CUDA kernel called a "megakernel".
+        \item \textbf{Benefit}: Significantly reduces the overhead associated with launching many small, individual kernels on the GPU, improving overall efficiency, especially for complex environments with many systems. Allows the compiler to perform cross-system optimizations.
+    \end{itemize}
+    \item \textbf{4. Efficient Data Export for RL}:
+    \begin{itemize}
+        \item Provides mechanisms to directly export necessary simulation state (e.g., observations, rewards, done flags stored in specific components) as PyTorch tensors residing on the GPU.
+        \item \textbf{Benefit}: Avoids costly CPU-GPU data transfers for feeding observations to the policy network and receiving actions, keeping the RL loop tight and efficient.
+    \end{itemize}
+\end{itemize}
+\note{
+  How does Madrona translate the ECS structure into massive simulation speedups on the GPU? It employs several key mechanisms working together:
+
+  First, Massive Batching is fundamental. Madrona is built to run thousands of simulations in parallel. This large batch size allows it to effectively amortize the fixed costs associated with managing the GPU and launching computations (kernels).
+
+  Second, the ECS implementation is GPU-native. This means component data lives in GPU memory, organized for optimal access. Madrona uses techniques like storing data for each archetype (entities with the same component set) together in column-oriented tables. This maximizes data locality – when a group of GPU threads executes a system, the data they need (e.g., all positions) is packed tightly together in memory, which is much faster. The clear separation of data and logic makes it easier to identify and execute parallel computations. Systems inherently define data-parallel tasks: "do this calculation for all entities that have components X and Y". Madrona handles mapping these system executions efficiently onto the GPU's parallel cores.
+
+  Third, Madrona uses a Task Graph and Megakernel Execution strategy. It analyzes the dependencies between different systems and engine operations needed for a simulation step. Instead of launching a separate small GPU kernel for each system (which incurs overhead), Madrona compiles multiple systems together into a single, large "megakernel". This reduces launch overhead and gives the compiler more opportunity to optimize the combined code, significantly boosting performance, especially in environments with many interacting systems.
+
+  Finally, Madrona provides Efficient Data Export. It allows specific components (like agent observations, rewards, done flags) needed by the RL algorithm to be directly exposed as PyTorch tensors already residing on the GPU. This avoids the slow process of copying data back to the CPU and then back to the GPU for the policy network or training updates, keeping the entire RL loop highly efficient.
+
+  It's the combination of these techniques – massive parallelism through batching, efficient data organization and parallel execution via the GPU-native ECS, reduced overhead through megakernels, and direct integration with learning frameworks – that allows Madrona to achieve its high throughput.
+}
+\end{frame}
+
+% Slide 10 is split into 2 frames (1 content + 1 table)
+\begin{frame}
+\frametitle{Orders of Magnitude Speedups \& Research Impact}
+\begin{itemize}
+    \item \textbf{Demonstrated Performance} (Single GPU):
+    \begin{itemize}
+        \item \textbf{Hide \& Seek}: Complex 3D multi-agent physics, LIDAR ray tracing. $>$ 1.9 Million steps/sec. (2-3 orders of magnitude vs CPU baselines).
+        \item \textbf{Overcooked-AI}: 2D multi-agent coordination. $\sim$40 Million steps/sec. End-to-end training time reduced 60x (1 hour $\rightarrow$ $<$ 1 minute). Trainable in Colab.
+        \item \textbf{Hanabi}: Cooperative multi-agent, partial observability. $\sim$20 Million steps/sec.
+        \item \textbf{Cartpole} (Example): Throughput increases with batch size. GPU significantly outperforms CPU and baseline Python implementations (e.g., $\sim$1.5M steps/sec GPU vs $\sim$60k steps/sec CPU vs $\sim$5k steps/sec baseline on specific hardware). Note: Performance is hardware-dependent.
+    \end{itemize}
+\end{itemize}
+\note{
+  The architectural advantages of Madrona translate into concrete, often dramatic, performance gains. On complex tasks like the 3D multi-agent Hide and Seek environment, involving physics and ray tracing, Madrona achieves over 1.9 million steps per second on a single GPU – two to three orders of magnitude faster than standard CPU implementations. For the Overcooked-AI environment, the speedup is even more striking, reaching around 40 million steps per second, which reduced the end-to-end training time for one experiment from over an hour to under a minute. You can even try training Overcooked agents yourself in a few minutes using a free Google Colab GPU. Similar high throughput is observed for Hanabi. Even on simpler environments like Cartpole, the GPU implementation significantly outperforms CPU versions, especially at larger batch sizes.
+}
+\end{frame}
+\begin{frame}[fragile]
+\frametitle{Performance Summary Table}
+\small % Reduce font size for the table
+\begin{tabular}{p{3.5cm} p{3cm} p{3.5cm} p{2cm}}
+    \toprule
+    \textbf{Environment} & \textbf{Task Type} & \textbf{Madrona GPU Steps/sec (Approx)} & \textbf{Comparison Example} \\
+    \midrule
+    Hide \& Seek & 3D Multi-Agent Physics, Vision & $>$ 1.9 Million & 100x-1000x vs CPU Baselines \\
+    Overcooked-AI & 2D Multi-Agent Coordination & $\sim$40 Million & 60x Faster Training vs Original \\
+    Hanabi & Multi-Agent, Partial Observability & $\sim$20 Million & High Throughput \\
+    Cartpole & Classic Control & $\sim$1.5 Million & $\sim$25x vs Madrona CPU, $\sim$300x vs Gym Baseline \\
+    \bottomrule
+\end{tabular}
+\vspace{0.5em}
+\raggedright \tiny *(Note: Performance figures depend heavily on specific hardware (GPU, CPU) and batch size. Values are indicative based on cited sources/examples.)*
+
+\vspace{1em}
+
+\begin{itemize}
+    \item \textbf{Impact on RL Research \& Development}:
+    \begin{itemize}
+        \item \textbf{Drastically Faster Iteration}: Reduces experiment turnaround time from days/hours to minutes, enabling rapid testing of algorithms, hyperparameters, reward functions, and environment designs.
+        \item \textbf{Enabling New Research}: Makes previously computationally infeasible research possible:
+        \begin{itemize}
+            \item Studying emergent complexity requiring billions/trillions of steps.
+            \item Training effectively with high-dimensional inputs like vision (pixels-to-actions).
+            \item Complex multi-agent interactions and large-scale sim-to-real.
+        \end{itemize}
+        \item \textbf{Scalability}: Achieves massive simulation scale on a single GPU, reducing reliance on large, expensive compute clusters for many problems.
+    \end{itemize}
+\end{itemize}
+\note{
+  This table summarizes the kind of performance seen across different environments. The key takeaway is the consistent orders-of-magnitude improvement Madrona provides by leveraging the GPU effectively.
+
+  The impact of this acceleration extends beyond just convenience. It fundamentally changes the research workflow. Faster iteration cycles allow researchers to explore more ideas, tune algorithms more effectively, and design better environments and rewards. More importantly, these speedups enable research directions that were previously impractical due to computational cost. This includes studying complex emergent behaviors that only arise after billions of interactions, training agents directly from high-dimensional visual input, tackling large-scale multi-agent problems, and performing extensive domain randomization for robust sim-to-real transfer – all achievable with more modest hardware resources, like a single powerful GPU, compared to large CPU clusters. Madrona doesn't just make RL faster; it expands the scope of what's possible.
+}
+\end{frame}
+
+% Slide 11: Conclusion
+\begin{frame}
+\frametitle{Madrona: Enabling High-Throughput RL Simulation}
+\begin{itemize}
+    \item \textbf{The Challenge}: Modern Reinforcement Learning, especially using deep neural networks, demands enormous amounts of simulation data, often bottlenecked by traditional CPU-based simulators and CPU-GPU data transfer.
+    \item \textbf{Madrona's Approach}: A GPU-native simulation engine built on the Entity Component System (ECS) architecture.
+    \item \textbf{Key Mechanisms}:
+    \begin{itemize}
+        \item Moves the entire simulation logic to the GPU.
+        \item Leverages ECS principles (data locality, system parallelism) for efficient GPU execution.
+        \item Employs massive batching (thousands of concurrent environments).
+        \item Utilizes optimizations like megakernel compilation to reduce overhead.
+        \item Provides tight integration with learning frameworks via direct GPU tensor export.
+    \end{itemize}
+    \item \textbf{The Result}: Orders-of-magnitude increase in simulation throughput compared to traditional methods.
+    \item \textbf{Takeaway}: Madrona provides a powerful framework for building custom, high-performance learning environments. By rethinking simulation architecture for modern parallel hardware, it significantly accelerates RL research and opens up new possibilities for training complex AI agents.
+\end{itemize}
+\note{
+  In conclusion, we've seen that training sophisticated RL agents often requires generating simulation data at rates that challenge traditional CPU-bound approaches. The communication overhead between CPU simulation and GPU-based policy networks creates a significant bottleneck.
+
+  Madrona addresses this challenge head-on by providing a framework to build simulators that run entirely on the GPU. It leverages the Entity Component System architecture, adapted for massive parallelism, to structure simulation state and logic efficiently for GPU execution. Through massive batching, optimized data layouts, parallel system execution, techniques like megakernels, and direct integration with ML frameworks, Madrona achieves simulation throughputs that are orders of magnitude higher than conventional methods.
+
+  This isn't just about making existing experiments run faster; it's about enabling researchers to tackle more complex problems, use richer sensory inputs like vision, and explore emergent behaviors that require vast amounts of simulated experience. Madrona represents a significant step forward in simulation technology for AI, providing the tools needed to build the next generation of high-performance learning environments.
+}
+\end{frame}
+
+% Slide 12: Q&A / Resources
+\begin{frame}
+  \frametitle{Questions}
+  \begin{center}\Large Questions?\end{center}
+\end{frame}
+
+\begin{frame}
+  \frametitle{Resources}
+  \begin{itemize}
+    \item Madrona Engine Website: \url{https://madrona-engine.github.io/}
+    \item SIGGRAPH Paper (Detailed Architecture): \url{https://madrona-engine.github.io/shacklett_siggraph23.pdf}
+    \item Madrona Engine GitHub: \url{https://github.com/shacklettbp/madrona}
+    \item Madrona RL Environments (Overcooked, Hanabi, Cartpole): \url{https://github.com/bsarkar321/madrona_rl_envs}
+    \item Overcooked Porting Blog Post: \url{https://bsarkar321.github.io/blog/overcooked_madrona/index.html}
+    \item ECS Explanation ("Spreadsheet Oriented"): \url{https://kitsu.cafe/blog/on-ecs/}
+    \item Gymnasium Cartpole Documentation: \url{https://gymnasium.farama.org/environments/classic_control/cart_pole/}
+\end{itemize}
+\note{
+  Thank you for your attention. I'm happy to answer any questions you may have. Here are links to the main resources for the Madrona Engine, including the website, the detailed technical paper, the source code, example environments like the ones discussed, and the blog post detailing the Overcooked port, which provides valuable insights into the practicalities of using Madrona. The ECS explanation and Cartpole documentation are also provided for reference.
+}
+\end{frame}
+
+\end{document}

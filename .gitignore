@@ -112,3 +112,11 @@ wheels/
 *.egg
 .vscode/
 downloaded_pdfs
+*.vrb
+*.toc
+*.snm
+*.nav
+*.out
+*.bbl
+*.blg
+*.aux
