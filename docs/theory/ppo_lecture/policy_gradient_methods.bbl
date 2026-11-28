@@ -1,0 +1,9 @@
+\begin{thebibliography}{1}
+
+\bibitem{schulman2017ppolecture}
+John Schulman.
+\newblock Cs294-112: Proximal policy optimization (ppo).
+\newblock \url{https://www.youtube.com/watch?v=gqX8J38tESw}, 2017.
+\newblock UC Berkeley Deep RL, Lecture, November 20, 2017.
+
+\end{thebibliography}

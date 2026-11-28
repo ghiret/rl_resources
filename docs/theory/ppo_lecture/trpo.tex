@@ -1,0 +1,143 @@
+\section{Trust Region Policy Optimization (TRPO)}
+
+
+\subsection{From Gradient Steps to a Constrained Problem}
+The step size dilemma reveals a fundamental limitation of the vanilla policy gradient update: it separates the \emph{direction} of improvement ($\nabla_\theta J(\theta)$) from the \emph{magnitude} of the step ($\alpha$), but struggles to select a good magnitude.
+
+A more robust approach is to reframe the entire problem. Instead of asking "how far should we step in the gradient direction?", we can ask a more direct question:
+\begin{center}
+\textit{What is the best possible new policy $\pi_\theta$ that is still "close" to our current policy $\pi_{\theta_k}$?}
+\end{center}
+
+To answer this, we need to mathematically define two things: "best possible" and "close."
+
+\paragraph{1. Defining Improvement} We need an objective function that estimates the performance of the new policy $\pi_\theta$. Since we only have data collected from the old policy $\pi_{\theta_k}$, we use an importance-sampled surrogate objective to estimate this improvement:
+\[
+L(\theta) = \hat{\mathbb{E}}_{t} \left[ \frac{\pi_\theta(a_t | s_t)}{\pi_{\theta_{k}}(a_t | s_t)} \hat{A}_t \right]
+\]
+
+\paragraph{2. Defining Closeness} A simple distance in the parameter space ($\|\theta - \theta_k\|$) is a poor metric, as the same parameter change can have vastly different effects on the policy's output distribution. A more natural, parameterization-independent measure for the "distance" between two probability distributions is the \textbf{Kullback-Leibler (KL) divergence}.
+
+By combining these two ideas, we can formulate the policy update as a constrained optimization problem. We seek to maximize the performance improvement, subject to a constraint that the new policy does not diverge too far from the old one. This provides a principled way to control the update size and directly leads to the formulation of Trust Region Policy Optimization.
+
+\subsection{Core Ideas}
+TRPO addresses vanilla policy gradient limitations through two main improvements:
+\begin{enumerate}
+    \item \textbf{Robust step size selection}: Uses a more intuitive hyperparameter (KL divergence bound) that remains valid throughout optimization
+    \item \textbf{Data efficiency}: Extracts more information from each batch of experience data
+\end{enumerate}
+
+\subsection{The TRPO Objective}
+TRPO formulates policy optimization as a constrained problem:
+\[
+\begin{aligned}
+& \underset{\theta}{\text{maximize}}
+& & \hat{\mathbb{E}}_{t} \left[ \frac{\pi_\theta(a_t | s_t)}{\pi_{\theta_{old}}(a_t | s_t)} \hat{A}_t \right] \\
+& \text{subject to}
+& & \hat{\mathbb{E}}_t \left[ \text{KL}[\pi_{\theta_{old}}(\cdot | s_t), \pi_\theta(\cdot | s_t)] \right] \leq \delta
+\end{aligned}
+\]
+
+The objective resembles importance sampling, with the constraint limiting policy changes via KL divergence. It's implicitly understood that the expectation  $\hat{\mathbb{E}}$  is an average over a batch of data collected using $\pi_{\theta_{old}}(a_t | s_t)$
+\subsection{Theoretical Foundation}
+TRPO can be viewed as a minorization-maximization algorithm:
+\begin{itemize}
+    \item The surrogate objective provides a local approximation to the true objective
+    \item The KL penalty creates a lower bound on true performance improvement
+    \item Any progress on this pessimistic objective guarantees progress on the true objective
+\end{itemize}
+
+\begin{tikzpicture}
+\begin{axis}[
+    axis lines=middle,
+    xlabel={Policy Parameter $\theta$},
+    ylabel={Objective Value $J(\theta)$},
+    xtick=\empty,
+    ytick=\empty,
+    xmin=-2.5, xmax=3,
+    ymin=-2, ymax=2.5,
+    legend style={at={(0.5, -0.15)}, anchor=north, legend columns=-1},
+    clip=false
+]
+
+% Define the point of approximation
+\def\thetak{-0.5}
+
+% 1. The True Objective function (what we really want to optimize)
+\addplot[
+    domain=-2:2.5,
+    samples=100,
+    blue,
+    thick,
+    name path=true_objective
+] {-(x-1)^2 + 1.5} node[pos=0.8, anchor=south west] {};
+
+% 2. The linear Surrogate Objective (local approximation)
+\addplot[
+    domain=-2:2.5,
+    samples=2,
+    red,
+    dashed,
+    name path=surrogate
+] {(-(\thetak-1)^2 + 1.5) + (-2*(\thetak-1))*(x - \thetak)} node[pos=0.9, anchor=west] {};
+
+% 3. The Lower Bound (Surrogate - KL Penalty)
+% This is a pessimistic bound that is easier to maximize safely.
+\addplot[
+    domain=-2:2.5,
+    samples=100,
+    teal,
+    thick,
+    name path=lower_bound
+] { ((-(\thetak-1)^2 + 1.5) + (-2*(\thetak-1))*(x - \thetak)) - 1.2*(x-\thetak)^2} node[pos=0.7, anchor=north] {};
+
+% Add Legend
+\legend{True Objective $J(\theta)$, Surrogate Objective $L(\theta)$, Lower Bound $M(\theta) = L(\theta) - \text{KL Penalty}$}
+
+% Mark the point of approximation theta_k
+\draw[dashed] (\thetak, {-((\thetak-1)^2-1.5)}) -- (\thetak, -2) node[below] {$\theta_k$};
+\filldraw[black] (\thetak, {-((\thetak-1)^2-1.5)}) circle (2pt);
+
+% Annotation
+\node[pin={[pin edge={->,black}, pin distance=1.5cm]220:{Maximizing this lower bound \\ guarantees improvement}}] at (axis cs:0.7, -0.1) {};
+
+
+\end{axis}
+\end{tikzpicture}
+\subsection{Alternative Formulation: Penalty Method}
+Instead of a hard constraint, we can use a penalty:
+\[
+\underset{\theta}{\text{maximize}} \quad \hat{\mathbb{E}}_t \left[ \frac{\pi_\theta(a_t | s_t)}{\pi_{\theta_{old}}(a_t | s_t)} \hat{A}_t - \beta \cdot \text{KL}[\pi_{\theta_{old}}(\cdot | s_t), \pi_\theta(\cdot | s_t)] \right]
+\]
+
+\textbf{Key insight}: The constraint version is easier to tune because $\delta$ is dimensionless (measured in bits), while $\beta$ has units of "rewards per bit" and depends on reward scaling.
+
+\subsection{The Surrogate Objective: A Local Approach}
+
+In policy gradient methods like TRPO and PPO, the objective function that is optimized is known as a \emph{surrogate} objective. It serves as a computable, local approximation of the true, intractable goal of maximizing the expected return of the new policy, $\pi_\theta$.
+
+The surrogate objective is formulated using data collected from the \emph{old policy}, $\pi_{\theta_{\text{old}}}$, and leverages importance sampling to estimate how the new policy will perform. This estimation, however, is only reliable as long as the new policy remains close to the old one.
+
+\subsubsection{The Trust Region}
+The validity of the surrogate objective is confined to a "trust region" around the current policy. If the new policy $\pi_\theta$ deviates too significantly from $\pi_{\theta_{\text{old}}}$, the data collected is no longer representative of the states the new policy would visit or the actions it would take. The importance sampling weights can become large and introduce high variance, making the performance estimate unreliable. For this reason, these algorithms explicitly constrain the policy update, for instance, through the KL divergence constraint in TRPO or the clipping mechanism in PPO.
+
+\subsubsection{Justification for Partial Optimization}
+Since the surrogate objective is only a \emph{local} approximation, optimizing it to completion is both inefficient and counterproductive. Doing so would likely push the policy update far outside the trust region where the approximation is valid. This can lead to a significant discrepancy between the estimated performance improvement and the actual performance, often resulting in a policy collapse.
+
+The goal is not to find the optimal solution to the surrogate problem, but rather to use it to determine a single, reliable \emph{step} of improvement for the policy. After this step is taken, the surrogate is discarded, new data is collected with the updated policy, and a new, more relevant local approximation is formed for the next iteration.
+
+
+\subsection{Limitations of TRPO}
+Despite theoretical elegance, TRPO has practical limitations:
+\begin{itemize}
+    \item \textbf{Implementation complexity}: Requires conjugate gradient for constrained optimization
+    \item \textbf{Empirical performance}: Underperforms A2C/A3C on Atari benchmarks
+    \item \textbf{Architectural constraints}: Difficult to combine with:
+        \begin{itemize}
+            \item Shared parameters between policy and value functions
+            \item Multiple auxiliary objectives
+            \item Noise injection techniques (e.g., dropout)
+            \item Recurrent architectures
+        \end{itemize}
+    \item \textbf{Single constraint limitation}: The conjugate gradient formulation assumes a single constraint
+\end{itemize}

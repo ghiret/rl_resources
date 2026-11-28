@@ -1,0 +1,34 @@
+
+\subsection{Vanilla Policy Gradient}
+Policy gradient algorithms perform gradient ascent using a stochastic estimator:
+\[
+\hat{g} = \hat{\mathbb{E}}_t \left[ \nabla_\theta \log \pi_\theta(a_t | s_t) \hat{A}_t \right]
+\]
+
+The \textbf{advantage function} $\hat{A}_t$ is crucial—it indicates whether an action was better or worse than the average action at that state. The main challenge lies in obtaining a low-variance estimator for this quantity.
+
+\subsubsection{Advantage Estimation Methods}
+Various methods propose different biased estimators to reduce variance:
+\begin{itemize}
+    \item \textbf{A3C}: Uses value function at segment endpoints to account for future rewards
+    \item \textbf{Generalized Advantage Estimation (GAE)}: Employs a $\lambda$ parameter (similar to TD-$\lambda$) to control bias-variance tradeoff
+\end{itemize}
+
+\subsubsection{Strengths and Weaknesses}
+\textbf{Advantages:}
+\begin{itemize}
+    \item Direct optimization of the true objective (expected returns)
+    \item No need for value function approximation as primary mechanism
+    \item Natural handling of continuous action spaces
+\end{itemize}
+
+\textbf{Disadvantages:}
+\begin{itemize}
+    \item Poor sample efficiency compared to Q-learning methods.  In particular, Evolution strategies (ES) $<$ Policy Gradients (PG) $<$ Q-learning (QL).
+    \item High sensitivity to step size selection. 
+    \item Difficulty adapting to changing data distributions during training
+    \item Dependence on policy parameterization (poor scaling → slow convergence)
+\end{itemize}
+
+\subsection{The Step Size Dilemma}
+A fundamental challenge in policy gradients is choosing appropriate step sizes. Unlike supervised learning, the distribution of inputs (states) changes as the policy updates, making it difficult to select a step size that works throughout optimization. This non-stationarity of the data distribution is a key differentiator from standard optimization problems.

@@ -1,0 +1,61 @@
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{graphicx}
+\usepackage[margin=1in]{geometry}
+\usepackage{hyperref}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{intersections}
+\title{Personal notes on policy gradient methods in Reinforcement Learning}
+\author{ Paco, with help of LLMs}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This document provides a comprehensive treatment of Proximal Policy Optimization (PPO), a policy gradient method that achieves the data efficiency and reliable performance of trust region methods using only first-order optimization. We cover the theoretical foundations, algorithmic details, implementation insights, and applications in complex control tasks. PPO has become one of the most popular reinforcement learning algorithms due to its simplicity, robustness, and empirical effectiveness across diverse domains.
+\end{abstract}
+
+\section{Introduction and Motivation}
+This document started as a transcription of the concepts in \cite{schulman2017ppolecture}. My plan is to  evolve this as my own set of notes on policy gradient methods using other lectures.
+Proximal Policy Optimization (PPO) represents the latest evolution in a sequence of policy optimization algorithms designed to address fundamental challenges in reinforcement learning. The algorithm improves upon previous policy gradient methods by simplifying the optimization process while maintaining the stability and sample efficiency of Trust Region Policy Optimization (TRPO).
+
+\subsection{Why PPO?}
+The development of PPO was motivated by several key limitations of existing methods:
+\begin{itemize}
+    \item \textbf{TRPO's complexity}: While effective, TRPO requires second-order optimization (conjugate gradient), making it difficult to implement and scale.
+    \item \textbf{Compatibility issues}: TRPO's formulation doesn't easily accommodate multiple objectives, recurrent architectures, or parameter sharing between policy and value functions.
+    \item \textbf{Empirical gaps}: Despite theoretical advantages, TRPO underperforms simpler methods like A2C/A3C on certain benchmarks, particularly Atari games.
+    \item \textbf{Hyperparameter sensitivity}: Vanilla policy gradient methods are highly sensitive to step size choices, especially as the data distribution changes during training.
+\end{itemize}
+
+PPO addresses these challenges by providing a first-order method that is simple to implement, robust to hyperparameter choices, and empirically effective across a wide range of tasks.
+
+\section{Background: Policy Gradient Methods}
+
+\subsection{Problem Formulation}
+In reinforcement learning, we aim to maximize the expected sum of rewards in a Partially Observable Markov Decision Process (POMDP):
+\[
+\max_\theta \mathbb{E}_{\tau \sim \pi_\theta} \left[ \sum_{t=0}^T R(s_t, a_t) \right]
+\]
+
+This framework naturally extends beyond traditional control tasks to:
+\begin{itemize}
+    \item Sequence-to-sequence models (e.g., machine translation) with non-differentiable loss functions
+    \item Models requiring hard attention mechanisms
+    \item Conditional computation with discrete decisions
+\end{itemize}
+\input{vanilla_policy_gradient}
+\input{trpo}
+\input{ppo}
+\section{References and Further Reading}
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}
